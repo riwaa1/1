@@ -1,0 +1,17 @@
+{
+  "name": "riwaa-apk",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  },
+  "scripts": {
+    "test": "node tests/raudio.test.js && node tests/nmz.test.js && node tests/azkar-audio.test.js && node tests/friday.test.js && node tests/sw.test.js && node tests/home-smart.test.js && node tests/widgets.test.js && node tests/phase4-features.test.js && node tests/phase5-features.test.js && node tests/phase6-offline-backup.test.js && node tests/phase7-name.test.js && node tests/phase8-notification-preferences.test.js && node tests/phase10-widget-sync.test.js && node tests/ci-workflow.test.js",
+    "test:native": "bash tests/run-native-tests.sh"
+  }
+}
