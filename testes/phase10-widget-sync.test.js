@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('assert');
+const html=fs.readFileSync('index.html','utf8'),native=fs.readFileSync('.github/native-android.sh','utf8');
+assert(native.includes('public void getWidgetTasbeeh(PluginCall call)'), 'native bridge getter exists');
+assert(native.includes('result.put("count"'), 'native getter returns widget count');
+assert(html.includes('RA.getWidgetTasbeeh()'), 'app reads widget counter');
+assert(html.includes('tasbeehCount:S.t'), 'app sync payload sends tasbeeh total');
+assert(native.includes('payload.optInt("tasbeehCount"'), 'native widget state updates from app');
+assert(native.includes('public void setWidgetTasbeeh(PluginCall call)'), 'native setter exists');
+assert(html.includes('RA.setWidgetTasbeeh({count:S.t})'), 'app pushes counter changes immediately');
+console.log('PASS Phase 10: app/widget tasbeeh sync source checks (7/7)');

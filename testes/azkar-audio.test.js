@@ -1,0 +1,13 @@
+// Unit tests for the device-local Arabic TTS player (not a test of actual handset voice quality).
+const fs=require('fs'),assert=require('assert');
+const html=fs.readFileSync(__dirname+'/../index.html','utf8');
+const m=html.match(/\/\* AZPLAY-BEGIN \*\/([\s\S]*?)\/\* AZPLAY-END \*\//);assert(m,'AzkarSpeech block not found');
+class FakeUtterance{constructor(text){this.text=text;this.lang='';this.rate=0;this.pitch=0;this.voice=null;this.onstart=this.onend=this.onerror=null}}
+function setup(voices){const spoken=[],events=[];const synth={speak:u=>spoken.push(u),cancel:()=>{},pause:()=>{},resume:()=>{},getVoices:()=>voices||[]};const api=new Function('window',m[1]+';return AzkarSpeech')({speechSynthesis:synth,SpeechSynthesisUtterance:FakeUtterance});return{api,spoken,events,synth}}
+const tests=[];function t(n,f){tests.push([n,f] )}
+t('unsupported API reports unsupported without throwing',()=>{const api=new Function('window',m[1]+';return AzkarSpeech')({speechSynthesis:null,SpeechSynthesisUtterance:null});let state='';api.speak(0,[{text:'ذكر'}],s=>state=s);assert.strictEqual(state,'unsupported')});
+t('speak sends selected text with Arabic locale and selects Arabic voice',()=>{const e=setup([{name:'English',lang:'en-US'},{name:'Arabic',lang:'ar-SA'}]);let state='';e.api.speak(0,[{text:'سبحان الله'}],s=>state=s);assert.strictEqual(e.spoken.length,1);assert.strictEqual(e.spoken[0].text,'سبحان الله');assert.strictEqual(e.spoken[0].lang,'ar-SA');assert.strictEqual(e.spoken[0].voice.name,'Arabic');assert.strictEqual(state,'loading');e.spoken[0].onstart();assert.strictEqual(state,'playing');assert.strictEqual(e.api.active(),true);e.spoken[0].onend();assert.strictEqual(state,'ended');assert.strictEqual(e.api.active(),false)});
+t('pause and resume call the platform synthesis controls',()=>{const e=setup();e.api.speak(0,[{text:'ذكر'}],()=>{});e.spoken[0].onstart();e.api.pause();assert.strictEqual(e.api.paused(),true);e.api.resume();assert.strictEqual(e.api.paused(),false)});
+t('stop invalidates late callbacks from the old utterance',()=>{const e=setup();let events=[];e.api.speak(0,[{text:'ذكر'}],s=>events.push(s));const old=e.spoken[0].onstart;e.api.stop();old();assert.strictEqual(e.api.active(),false);assert(!events.includes('playing'))});
+t('synthesis error is reported and player becomes inactive',()=>{const e=setup();let state='';e.api.speak(0,[{text:'ذكر'}],s=>state=s);e.spoken[0].onstart();e.spoken[0].onerror();assert.strictEqual(state,'error');assert.strictEqual(e.api.active(),false)});
+(async()=>{let ok=0;for(const [n,f] of tests){try{await f();ok++;console.log('  ✔',n)}catch(x){console.log('  ✘',n,'\n     ',x.message);process.exitCode=1}}console.log(ok+'/'+tests.length+' tests AzkarSpeech réussis')})();
