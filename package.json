@@ -11,7 +11,7 @@
     "@capacitor/cli": "^7.0.0"
   },
   "scripts": {
-    "test": "node tests/raudio.test.js && node tests/nmz.test.js && node tests/azkar-audio.test.js && node tests/friday.test.js && node tests/sw.test.js && node tests/home-smart.test.js && node tests/widgets.test.js && node tests/phase4-features.test.js && node tests/phase5-features.test.js && node tests/phase6-offline-backup.test.js && node tests/phase7-name.test.js && node tests/phase8-notification-preferences.test.js && node tests/phase10-widget-sync.test.js && node tests/ci-workflow.test.js",
-    "test:native": "bash tests/run-native-tests.sh"
+    "test": "node testes/raudio.test.js && node testes/nmz.test.js && node testes/azkar-audio.test.js && node testes/friday.test.js && node testes/sw.test.js && node testes/home-smart.test.js && node testes/widgets.test.js && node testes/phase4-features.test.js && node testes/phase5-features.test.js && node testes/phase6-offline-backup.test.js && node testes/phase7-name.test.js && node testes/phase8-notification-preferences.test.js && node testes/phase10-widget-sync.test.js && node testes/ci-workflow.test.js",
+    "test:native": "bash testes/run-native-tests.sh"
   }
 }
