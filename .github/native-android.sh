@@ -2,293 +2,184 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+PKG="com.riwaa.app"
 BASE="android/app/src/main/java/com/riwaa/app"
-mkdir -p "$BASE"
+RES="android/app/src/main/res"
+mkdir -p "$BASE" "$RES/layout" "$RES/xml"
 
-cat > "$BASE/AlarmPlugin.java" <<'JAVA'
+# Shared widget engine
+cat > "$BASE/RiwaaWidgetBase.java" <<'JAVA'
 package com.riwaa.app;
 
-import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
-import android.os.Build;
-import android.provider.Settings;
-import android.os.PowerManager;
+import android.app.*;
+import android.appwidget.*;
+import android.content.*;
+import android.widget.*;
+import android.view.*;
+import org.json.*;
+import java.text.*;
 
-import com.getcapacitor.*;
-import com.getcapacitor.annotation.*;
+public abstract class RiwaaWidgetBase extends AppWidgetProvider {
+    public static final String ADD="WIDGET_TASBEEH_ADD";
+    protected abstract String title();
+    protected abstract String field();
 
-import org.json.JSONObject;
-
-@CapacitorPlugin(name = "RiwaaAlarm")
-public class AlarmPlugin extends Plugin {
-
-    private android.content.SharedPreferences prefs() {
-        return getContext().getSharedPreferences("riwaa_native", Context.MODE_PRIVATE);
+    @Override
+    public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
+        for(int id:ids) render(c,m,id);
     }
 
-    @PluginMethod
-    public void getWidgetTasbeeh(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("count", prefs().getInt("tasbeehCount", 0));
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void setWidgetTasbeeh(PluginCall call) {
-        int count = Math.max(0, call.getInt("count", 0));
-        prefs().edit().putInt("tasbeehCount", count).apply();
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void syncWidgets(PluginCall call) {
-        try {
-            String raw = call.getString("data", "{}");
-            JSONObject payload = new JSONObject(raw);
-            int count = Math.max(0, payload.optInt("tasbeehCount", 0));
-            prefs().edit()
-                .putInt("tasbeehCount", count)
-                .putString("widgetPayload", raw)
-                .apply();
-        } catch (Exception e) {
-            call.reject("Widget sync failed", e);
-            return;
+    public static void refreshAll(Context c) {
+        AppWidgetManager m=AppWidgetManager.getInstance(c);
+        for(Class<?> cl:new Class<?>[]{
+            PrayerWidget.class,QuranWidget.class,AzkarWidget.class,
+            TasbeehWidget.class,NextPrayerWidget.class
+        }) {
+            ComponentName n=new ComponentName(c,cl);
+            int[] ids=m.getAppWidgetIds(n);
+            if(ids!=null && ids.length>0)
+                m.notifyAppWidgetViewDataChanged(ids,0);
+            try {
+                ((AppWidgetProvider)c.getClass().getClassLoader()
+                    .loadClass(cl.getName()).newInstance()).onUpdate(c,m,ids);
+            } catch(Exception ignored) {}
         }
-        call.resolve();
     }
 
-    @PluginMethod
-    public void adhanState(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("playing", false);
-        result.put("native", true);
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void stopAdhan(PluginCall call) {
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void setMuezzin(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("status", "ready");
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void schedule(PluginCall call) {
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void getPending(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("alarm", JSObject.NULL);
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void fullScreenStatus(PluginCall call) {
-        JSObject result = new JSObject();
-        boolean granted = Build.VERSION.SDK_INT < 23
-            || Settings.canDrawOverlays(getContext());
-        result.put("granted", granted);
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void openFullScreenSettings(PluginCall call) {
+    protected void render(Context c,AppWidgetManager m,int id) {
+        RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.riwaa_widget);
+        v.setTextViewText(R.id.widget_title,title());
+        String raw=c.getSharedPreferences("riwaa_native",0)
+            .getString("widgetPayload","{}");
+        String body="افتح تطبيق رِواء لتحديث البيانات";
         try {
-            Intent intent = new Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + getContext().getPackageName())
-            );
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-        } catch (Exception ignored) {}
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void batteryStatus(PluginCall call) {
-        JSObject result = new JSObject();
-        PowerManager pm = (PowerManager)
-            getContext().getSystemService(Context.POWER_SERVICE);
-
-        boolean ignoring = Build.VERSION.SDK_INT < 23
-            || pm.isIgnoringBatteryOptimizations(
-                getContext().getPackageName()
-            );
-
-        result.put("ignoring", ignoring);
-        call.resolve(result);
-    }
-
-    @PluginMethod
-    public void requestIgnoreBattery(PluginCall call) {
-        try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                Intent intent = new Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:" + getContext().getPackageName())
-                );
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                getContext().startActivity(intent);
+            JSONObject o=new JSONObject(raw);
+            String f=field();
+            if("prayerTimes".equals(f)) {
+                JSONArray a=o.optJSONArray(f);
+                if(a!=null) body=a.toString();
+            } else if("tasbeehCount".equals(f)) {
+                body="عدد التسبيحات: "+o.optInt(f,0);
+            } else {
+                String val=o.optString(f,"");
+                if(!val.isEmpty()) body=val;
             }
-        } catch (Exception ignored) {}
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void openAppSettings(PluginCall call) {
-        try {
-            Intent intent = new Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:" + getContext().getPackageName())
-            );
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-        } catch (Exception ignored) {}
-        call.resolve();
-    }
-}
-JAVA
-
-cat > "$BASE/AdhanFetch.java" <<'JAVA'
-package com.riwaa.app;
-
-import java.io.*;
-import java.net.*;
-
-public final class AdhanFetch {
-
-    public static File download(URL url, File target, long maxBytes)
-            throws IOException {
-
-        if (!"https".equalsIgnoreCase(url.getProtocol())) {
-            throw new IOException("HTTPS required");
-        }
-
-        URLConnection connection = url.openConnection();
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(20000);
-
-        int length = connection.getContentLength();
-        if (length > maxBytes) {
-            throw new IOException("File too large");
-        }
-
-        File temp = new File(target.getAbsolutePath() + ".part");
-
-        try (
-            InputStream in = connection.getInputStream();
-            OutputStream out = new FileOutputStream(temp)
-        ) {
-            byte[] buffer = new byte[8192];
-            long total = 0;
-            int n;
-
-            while ((n = in.read(buffer)) != -1) {
-                total += n;
-
-                if (total > maxBytes) {
-                    throw new IOException("File too large");
-                }
-
-                out.write(buffer, 0, n);
+            if("NextPrayerWidget".equals(getClass().getSimpleName())) {
+                body=o.optString("nextPrayer","الصلاة القادمة")
+                    +"  •  "+o.optString("countdown","");
             }
-        } catch (IOException e) {
-            temp.delete();
-            throw e;
-        }
-
-        if (temp.length() < 1024) {
-            temp.delete();
-            throw new IOException("Invalid audio file");
-        }
-
-        if (!temp.renameTo(target)) {
-            temp.delete();
-            throw new IOException("Could not save file");
-        }
-
-        return target;
+            if("PrayerWidget".equals(getClass().getSimpleName())) {
+                JSONArray times=o.optJSONArray("prayerTimes");
+                if(times!=null) body=times.toString();
+                String status=o.optString("prayerStatus","");
+                if(!status.isEmpty()) body+="\n"+status;
+            }
+            if("QuranWidget".equals(getClass().getSimpleName())) {
+                body=o.optString("ayah","افتح القرآن")
+                    +"\n"+o.optString("ayahInfo","");
+            }
+            if("AzkarWidget".equals(getClass().getSimpleName())) {
+                body=o.optString("zikr","ذكر الله")
+                    +"\n"+o.optString("zikrInfo","");
+            }
+        } catch(Exception ignored) {}
+        v.setTextViewText(R.id.widget_body,body);
+        Intent i=new Intent(c,RiwaaWidgetAction.class);
+        i.setAction(ADD);
+        PendingIntent p=PendingIntent.getBroadcast(c,100,
+            i,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        v.setOnClickPendingIntent(R.id.widget_tasbeeh_button,p);
+        m.updateAppWidget(id,v);
     }
 }
 JAVA
 
-cat > "$BASE/AdhanReceiver.java" <<'JAVA'
+# Native widget click action
+cat > "$BASE/RiwaaWidgetAction.java" <<'JAVA'
 package com.riwaa.app;
-
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
-
-public class AdhanReceiver extends BroadcastReceiver {
-
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        // سيتم ربط استقبال مواقيت الأذان في مرحلة الجدولة.
-    }
+import android.content.*;
+import android.app.*;
+public class RiwaaWidgetAction extends BroadcastReceiver {
+ @Override public void onReceive(Context c,Intent i) {
+  if(RiwaaWidgetBase.ADD.equals(i.getAction())) {
+   android.content.SharedPreferences p=c.getSharedPreferences("riwaa_native",0);
+   int count=p.getInt("tasbeehCount",0)+1;
+   p.edit().putInt("tasbeehCount",count).apply();
+   RiwaaWidgetBase.refreshAll(c);
+  }
+ }
 }
 JAVA
 
-cat > "$BASE/AdhanService.java" <<'JAVA'
+# Create five widget providers
+for spec in "PrayerWidget|الصلاة|prayerTimes" \
+ "QuranWidget|القرآن|ayah" \
+ "AzkarWidget|الأذكار|zikr" \
+ "TasbeehWidget|التسبيح|tasbeehCount" \
+ "NextPrayerWidget|الصلاة القادمة|nextPrayer"; do
+ IFS='|' read -r CLASS TITLE FIELD <<< "$spec"
+ cat > "$BASE/$CLASS.java" <<JAVA
 package com.riwaa.app;
-
-import android.app.Service;
-import android.content.Intent;
-import android.os.IBinder;
-
-public class AdhanService extends Service {
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
-    }
-
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        stopSelf();
-        return START_NOT_STICKY;
-    }
+public class $CLASS extends RiwaaWidgetBase {
+ protected String title(){return "$TITLE";}
+ protected String field(){return "$FIELD";}
 }
 JAVA
+ KEY="$(echo "$CLASS" | sed 's/Widget//')"
+ cat > "$RES/xml/riwaa_${KEY,,}_widget.xml" <<'XML'
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+ android:minWidth="180dp" android:minHeight="110dp"
+ android:updatePeriodMillis="0" android:initialLayout="@layout/riwaa_widget"
+ android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>
+XML
+done
 
+# Shared widget layout
+cat > "$RES/layout/riwaa_widget.xml" <<'XML'
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+ android:id="@+id/widget_main"
+ android:orientation="vertical" android:padding="12dp"
+ android:background="#10201C"
+ android:layout_width="match_parent" android:layout_height="match_parent">
+ <TextView android:id="@+id/widget_title"
+  android:text="رِواء" android:textColor="#D6B86A"
+  android:textSize="16sp" android:textStyle="bold"
+  android:layout_width="match_parent" android:layout_height="wrap_content"/>
+ <TextView android:id="@+id/widget_body"
+  android:text="ذكر الله" android:textColor="#FFFFFF"
+  android:textSize="14sp" android:paddingTop="6dp"
+  android:layout_width="match_parent" android:layout_height="0dp"
+  android:layout_weight="1"/>
+ <Button android:id="@+id/widget_tasbeeh_button"
+  android:text="سبّح +1" android:layout_width="match_parent"
+  android:layout_height="wrap_content"/>
+</LinearLayout>
+XML
+
+# Register widget providers and permissions in manifest
 MANIFEST="android/app/src/main/AndroidManifest.xml"
-
-if [ -f "$MANIFEST" ]; then
 python3 - "$MANIFEST" <<'PY'
 import sys
-
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-
-if "com.riwaa.app.AdhanService" not in s:
-    s = s.replace(
-        "</application>",
-        '<service android:name="com.riwaa.app.AdhanService" '
-        'android:exported="false" '
-        'android:foregroundServiceType="mediaPlayback" />'
-        "</application>"
-    )
-
-for permission in [
-    "android.permission.FOREGROUND_SERVICE",
-    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
-]:
-    if permission not in s:
-        s = s.replace(
-            "</manifest>",
-            f'<uses-permission android:name="{permission}" />'
-            "</manifest>"
-        )
-
-open(p, "w", encoding="utf-8").write(s)
+p=sys.argv[1]
+s=open(p,encoding="utf-8").read()
+widgets=["PrayerWidget","QuranWidget","AzkarWidget","TasbeehWidget","NextPrayerWidget"]
+for w in widgets:
+ name="com.riwaa.app."+w
+ if name not in s:
+  s=s.replace("</application>",
+   '<receiver android:name="'+name+'" android:exported="true">'
+   '<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>'
+   '<meta-data android:name="android.appwidget.provider" android:resource="@xml/riwaa_'
+   +w.replace("Widget","").lower()+'_widget"/></receiver></application>')
+if "RiwaaWidgetAction" not in s:
+ s=s.replace("</application>",
+  '<receiver android:name="com.riwaa.app.RiwaaWidgetAction" android:exported="false"/>'
+  '</application>')
+for perm in ["android.permission.FOREGROUND_SERVICE",
+ "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"]:
+ if perm not in s:
+  s=s.replace("</manifest>",'<uses-permission android:name="'+perm+'"/></manifest>')
+open(p,"w",encoding="utf-8").write(s)
 PY
-fi
 
-echo "RIWAA native files generated successfully."
+echo "RIWAA: native widgets generated."
