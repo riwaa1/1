@@ -1,4 +1,4 @@
-
+ح
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -6,6 +6,56 @@ PKG="com.riwaa.app"
 BASE="android/app/src/main/java/com/riwaa/app"
 RES="android/app/src/main/res"
 mkdir -p "$BASE" "$RES/layout" "$RES/xml"
+
+# Native tasbeeh/widget sync bridge
+cat > "$BASE/AlarmPlugin.java" <<'JAVA'
+package com.riwaa.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import com.getcapacitor.*;
+import com.getcapacitor.annotation.*;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "RiwaaAlarm")
+public class AlarmPlugin extends Plugin {
+    private SharedPreferences prefs() {
+        return getContext().getSharedPreferences("riwaa_native", Context.MODE_PRIVATE);
+    }
+
+    @PluginMethod
+    public void getWidgetTasbeeh(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("count", prefs().getInt("tasbeehCount", 0));
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void setWidgetTasbeeh(PluginCall call) {
+        int count = Math.max(0, call.getInt("count", 0));
+        prefs().edit().putInt("tasbeehCount", count).apply();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void syncWidgets(PluginCall call) {
+        try {
+            String data = call.getString("data", "{}");
+            JSONObject payload = new JSONObject(data);
+            int count = Math.max(0, payload.optInt("tasbeehCount", 0));
+            prefs().edit()
+                .putInt("tasbeehCount", count)
+                .putString("riwaa_widget_data", data)
+                .putString("widgetPayload", data)
+                .apply();
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Widget sync error", e);
+        }
+    }
+}
+JAVA
+
 
 # Shared widget engine
 cat > "$BASE/RiwaaWidgetBase.java" <<'JAVA'
